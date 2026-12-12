@@ -3,6 +3,9 @@ from datetime import datetime, timedelta
 from threading import Barrier
 
 import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
 
 
 def available_seats(client, admin, event_id):
@@ -55,6 +58,91 @@ def test_cannot_book_more_seats_than_available(client, member, admin, event):
     assert "available" in result.json()["detail"].lower()
     assert available_seats(client, admin, event_id) == 2
     assert client.get("/api/bookings/me", headers=member).json() == []
+
+
+def test_stale_booking_quote_requires_reconfirmation_without_deducting_seats(
+    client, member, admin, event
+):
+    current, payload = event
+    event_id = current["id"]
+    path = f"/api/events/{event_id}"
+    details = {key: val for key, val in payload.items() if key != "seats_available"}
+    assert (
+        client.put(path, json={**details, "ticket_price": "75.00"}, headers=admin).status_code
+        == 200
+    )
+
+    original = client.post(
+        f"{path}/book", json={"tickets": 2, "expected_unit_price": "49.95"}, headers=member
+    )
+    assert original.status_code == 409, original.text
+    assert original.json()["detail"] == {
+        "code": "ticket_price_changed",
+        "message": "The ticket price changed. Review the new total and confirm again.",
+        "current_unit_price": "75.00",
+    }
+    assert available_seats(client, admin, event_id) == 2
+    assert client.get("/api/bookings/me", headers=member).json() == []
+    confirmed = client.post(
+        f"{path}/book", json={"tickets": 2, "expected_unit_price": "75.00"}, headers=member
+    )
+    assert confirmed.status_code == 201
+    assert confirmed.json()["total_price"] == "150.00"
+
+
+def test_concurrent_retries_with_the_same_key_reserve_seats_once(client, member, admin, event):
+    event_id = event[0]["id"]
+    start = Barrier(2, timeout=5)
+    headers = {**member, "Idempotency-Key": "test-booking-attempt"}
+
+    def book():
+        start.wait()
+        return client.post(f"/api/events/{event_id}/book", json={"tickets": 1}, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = [pool.submit(book), pool.submit(book)]
+        first, retry = [task.result() for task in tasks]
+
+    assert first.status_code == retry.status_code == 201
+    assert first.json() == retry.json()
+    assert available_seats(client, admin, event_id) == 1
+    assert client.get("/api/bookings/me", headers=member).json() == [first.json()]
+
+    conflict = client.post(f"/api/events/{event_id}/book", json={"tickets": 2}, headers=headers)
+    assert conflict.status_code == 409
+    assert "key" in conflict.json()["detail"].lower()
+    assert available_seats(client, admin, event_id) == 1
+
+
+def test_retry_resolves_existing_booking_even_after_event_removal(client, member, admin, event):
+    event_id = event[0]["id"]
+    path = f"/api/events/{event_id}"
+    headers = {**member, "Idempotency-Key": "lost-booking-response"}
+    payload = {"tickets": 2}
+    original = client.post(f"{path}/book", json=payload, headers=headers)
+    assert original.status_code == 201
+    assert client.delete(path, headers=admin).status_code == 204
+
+    retry = client.post(f"{path}/book", json=payload, headers=headers)
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["id"] == original.json()["id"]
+    assert retry.json()["event"]["deleted_at"] is not None
+    assert client.get("/api/bookings/me", headers=member).json() == [retry.json()]
+
+
+def test_booking_idempotency_header_is_allowed_from_configured_origins(settings):
+    origin = "https://frontend.example.com"
+    with TestClient(create_app(settings.model_copy(update={"cors_origins": [origin]}))) as client:
+        response = client.options(
+            "/api/events/1/book",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization, content-type, idempotency-key",
+            },
+        )
+    assert response.status_code == 200
+    assert "idempotency-key" in response.headers["access-control-allow-headers"].lower()
 
 
 @pytest.mark.parametrize("offset_seconds", [0, 1])
@@ -156,7 +244,7 @@ def test_cannot_cancel_at_or_after_event_start(
 
 
 def test_deleted_event_is_hidden_but_existing_booking_is_retained(
-    client, member, admin, confirmed_booking
+    client, member, admin, clock, confirmed_booking
 ):
     booking = confirmed_booking
     event_id = booking["event_id"]
@@ -166,8 +254,14 @@ def test_deleted_event_is_hidden_but_existing_booking_is_retained(
         client.post(f"/api/events/{event_id}/book", json={"tickets": 1}, headers=member).status_code
         == 404
     )
-    assert client.get("/api/bookings/me", headers=member).json() == [booking]
-    assert client.post(f"/api/bookings/{booking['id']}/cancel", headers=member).status_code == 200
+    history = client.get("/api/bookings/me", headers=member).json()
+    assert len(history) == 1
+    assert history[0]["id"] == booking["id"]
+    assert history[0]["status"] == "confirmed"
+    assert datetime.fromisoformat(history[0]["event"]["deleted_at"]) == clock.now
+    cancelled = client.post(f"/api/bookings/{booking['id']}/cancel", headers=member)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["event"]["deleted_at"] == history[0]["event"]["deleted_at"]
 
 
 def test_concurrent_cancellations_return_seats_only_once(client, member, admin, confirmed_booking):
