@@ -8,8 +8,8 @@ from sqlalchemy.orm import joinedload
 
 from app.auth import CurrentUser
 from app.db import DBSession
-from app.events import WholeSeats, lock_active_event
-from app.models import Booking, BookingStatus, Event
+from app.events import WholeSeats, lock_event
+from app.models import Booking, BookingStatus
 from app.time import Clock
 
 router = APIRouter(prefix="/api", tags=["Bookings"])
@@ -49,7 +49,7 @@ class BookingRead(BaseModel):
 def book_tickets(
     event_id: int, payload: BookTickets, db: DBSession, user: CurrentUser, clock: Clock
 ):
-    event = lock_active_event(db, event_id)
+    event = lock_event(db, event_id)
     now = clock()
     if event.starts_at <= now:
         raise HTTPException(409, "This event has already started.")
@@ -91,9 +91,9 @@ def cancel_booking(booking_id: int, db: DBSession, user: CurrentUser, clock: Clo
         raise HTTPException(404, "Booking not found.")
 
     # Acquire the event lock first, then read the current booking state under a lock.
-    event = db.get(Event, event_id, with_for_update=True)
+    event = lock_event(db, event_id, include_deleted=True)
     booking = db.get(Booking, booking_id, with_for_update=True)
-    if event is None or booking is None:
+    if booking is None:
         raise HTTPException(404, "Booking not found.")
     if booking.status == BookingStatus.CANCELLED:
         raise HTTPException(409, "This booking has already been cancelled.")

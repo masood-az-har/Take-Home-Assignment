@@ -8,9 +8,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
-from app.db import DBSession
+from app.db import DBSession, commit_or_conflict
 from app.models import User
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -108,13 +107,7 @@ AdminUser = Annotated[User, Depends(require_admin)]
 def register(payload: Registration, db: DBSession, request: Request) -> AuthResponse:
     user = User(email=payload.email.lower(), password_hash=passwords.hash(payload.password))
     db.add(user)
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        if exc.orig.args[0] != 1062:
-            raise
-        raise HTTPException(409, "An account already exists for this email.") from exc
+    commit_or_conflict(db, "An account already exists for this email.")
     return issue_token(user, request)
 
 

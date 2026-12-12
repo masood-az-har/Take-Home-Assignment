@@ -12,11 +12,10 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import AdminUser, CurrentUser
-from app.db import DBSession
+from app.db import DBSession, commit_or_conflict
 from app.models import Event
 from app.time import Clock
 
@@ -32,6 +31,7 @@ EventCode = Annotated[
 EventName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Venue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 Category = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+EVENT_CODE_CONFLICT = "An event with this event code already exists."
 
 
 class EventDetails(BaseModel):
@@ -93,23 +93,11 @@ def active_events():
     return select(Event).where(Event.deleted_at.is_(None)).order_by(Event.starts_at, Event.id)
 
 
-def lock_active_event(db: Session, event_id: int) -> Event:
-    event = db.scalar(
-        select(Event).where(Event.id == event_id, Event.deleted_at.is_(None)).with_for_update()
-    )
-    if event is None:
+def lock_event(db: Session, event_id: int, *, include_deleted: bool = False) -> Event:
+    event = db.get(Event, event_id, with_for_update=True)
+    if event is None or (event.deleted_at is not None and not include_deleted):
         raise HTTPException(404, "Event not found.")
     return event
-
-
-def save_event(db: Session) -> None:
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        if exc.orig.args[0] != 1062:
-            raise
-        raise HTTPException(409, "An event with this event code already exists.") from exc
 
 
 @router.get("", response_model=list[EventRead])
@@ -148,24 +136,24 @@ def search_events(
 def create_event(payload: EventCreate, db: DBSession, _admin: AdminUser):
     event = Event(**payload.model_dump(), seat_capacity=payload.seats_available)
     db.add(event)
-    save_event(db)
+    commit_or_conflict(db, EVENT_CODE_CONFLICT)
     db.refresh(event)
     return event
 
 
 @router.put("/{event_id}", response_model=EventRead)
 def update_event(event_id: int, payload: EventDetails, db: DBSession, _admin: AdminUser):
-    event = lock_active_event(db, event_id)
+    event = lock_event(db, event_id)
     for field, value in payload.model_dump().items():
         setattr(event, field, value)
-    save_event(db)
+    commit_or_conflict(db, EVENT_CODE_CONFLICT)
     db.refresh(event)
     return event
 
 
 @router.delete("/{event_id}", status_code=204)
 def delete_event(event_id: int, db: DBSession, _admin: AdminUser, clock: Clock):
-    event = lock_active_event(db, event_id)
+    event = lock_event(db, event_id)
     event.deleted_at = clock()
     db.commit()
     return Response(status_code=204)
@@ -173,7 +161,7 @@ def delete_event(event_id: int, db: DBSession, _admin: AdminUser, clock: Clock):
 
 @router.post("/{event_id}/add-seats", response_model=EventRead)
 def add_seats(event_id: int, payload: AddSeats, db: DBSession, _admin: AdminUser):
-    event = lock_active_event(db, event_id)
+    event = lock_event(db, event_id)
     if event.seat_capacity + payload.seats > MAX_SEATS:
         raise HTTPException(409, "The additional seats exceed the maximum event capacity.")
     event.seat_capacity += payload.seats
