@@ -63,7 +63,7 @@ it('applies event filters and submits the chosen ticket count', async () => {
   await user.type(screen.getByLabelText('Event name'), 'Studio')
   await user.type(screen.getByLabelText('Category'), 'Concert')
   await user.click(screen.getByRole('button', { name: 'Search events' }))
-  await user.click(await screen.findByRole('button', { name: 'Book', exact: true }))
+  await user.click(await screen.findByRole('button', { name: 'Book' }))
 
   const dialog = screen.getByRole('dialog')
   const quantity = within(dialog).getByLabelText('Tickets')
