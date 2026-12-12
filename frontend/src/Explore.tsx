@@ -15,8 +15,10 @@ function searchPath(form: FormData) {
   for (const [key, value] of form.entries()) {
     if (typeof value !== 'string' || !value.trim()) continue
     if (key === 'date_from' || key === 'date_to') {
-      const time = key === 'date_from' ? '00:00:00.000' : '23:59:59.999'
-      query.set(key, new Date(value + 'T' + time).toISOString())
+      const endOfDay = key === 'date_to'
+      const time = endOfDay ? '23:59:59' : '00:00:00'
+      const utc = new Date(value + 'T' + time).toISOString()
+      query.set(key, endOfDay ? utc.replace('.000Z', '.999999Z') : utc)
     } else {
       query.set(key, value.trim())
     }

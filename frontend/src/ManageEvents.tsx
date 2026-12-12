@@ -68,12 +68,13 @@ function EventEditor({ event, onClose, onSaved }: {
   async function save(form: FormData) {
     const value = (key: string) => String(form.get(key) ?? '').trim()
     const startsAt = value('starts_at')
+    const keepStart = event && Date.parse(startsAt) === Date.parse(initialStart)
     const body: EventDetails = {
       code: value('code'),
       name: value('name'),
       venue: value('venue'),
       category: value('category'),
-      starts_at: event && startsAt === initialStart ? event.starts_at : new Date(startsAt).toISOString(),
+      starts_at: keepStart ? event.starts_at : new Date(startsAt).toISOString(),
       ticket_price: value('ticket_price'),
     }
     if (event) {
