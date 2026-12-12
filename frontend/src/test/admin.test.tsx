@@ -90,3 +90,19 @@ it('adds seats and asks for confirmation before deleting an event', async () => 
   expect(await screen.findByText('Event deleted.')).toBeVisible()
   expect(await screen.findByRole('heading', { name: 'No events to manage' })).toBeVisible()
 })
+
+it('preserves the stored start time when editing unrelated details', async () => {
+  storeSession(admin)
+  const preciseEvent = { ...event, starts_at: '2035-05-23T18:00:00.123456Z' }
+  const fetch = mockApi((_url, init) => json(init.method === 'PUT' ? preciseEvent : [preciseEvent]))
+  const user = renderAdmin()
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  const edit = within(screen.getByRole('dialog', { name: 'Edit event' }))
+  await user.clear(edit.getByLabelText('Venue'))
+  await user.type(edit.getByLabelText('Venue'), 'Main Hall')
+  await user.click(edit.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Event updated.')
+
+  const request = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+  expect(JSON.parse(request?.[1]?.body as string).starts_at).toBe(preciseEvent.starts_at)
+})

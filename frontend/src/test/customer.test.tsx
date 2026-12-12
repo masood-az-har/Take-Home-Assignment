@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it } from 'vitest'
@@ -86,6 +86,19 @@ it('disables booking for sold-out and started events', async () => {
   expect(within(soldOut).getByRole('button', { name: 'Sold out' })).toBeDisabled()
   const started = screen.getByRole('article', { name: 'Morning show' })
   expect(within(started).getByRole('button', { name: 'Event started' })).toBeDisabled()
+})
+
+it('includes the full final date when searching by local date', async () => {
+  storeSession()
+  const fetch = mockApi(() => json([event]))
+  const user = renderAt()
+  await user.click(screen.getByText('Date and price filters'))
+  fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2035-05-23' } })
+  await user.click(screen.getByRole('button', { name: 'Search events' }))
+  const [url] = fetch.mock.calls.at(-1)!
+  const dateTo = new URL(url, 'http://localhost').searchParams.get('date_to')
+  const localEnd = new Date(2035, 4, 23, 23, 59, 59).toISOString()
+  expect(dateTo).toBe(localEnd.replace('.000Z', '.999999Z'))
 })
 
 it('cancels eligible bookings and shows the updated status', async () => {
