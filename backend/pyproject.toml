@@ -3,6 +3,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
 
+[tool.coverage.run]
+patch = ["subprocess"]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100
