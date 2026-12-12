@@ -113,6 +113,9 @@ button:disabled { cursor: default; }
 .booking-row h2 { margin-top: 0.55rem; }
 .booking-cost { display: grid; justify-items: start; gap: 0.16rem; font-size: 0.87rem; }
 .booking-cost strong { color: var(--ink); font-size: 1.1rem; }
+.admin-list:not(:empty) { margin-top: 1rem; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+.delete-button { color: #8d2422; }
 
 .dialog {
   position: fixed; inset: 0; margin: auto; width: min(30rem, calc(100% - 2rem));
@@ -138,6 +141,7 @@ button:disabled { cursor: default; }
   .advanced-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .event-grid { grid-template-columns: 1fr; }
   .booking-row { grid-template-columns: 1fr; justify-items: start; }
+  .admin-actions { justify-content: start; }
   .page-heading { align-items: start; flex-wrap: wrap; }
 }
 @media (max-width: 380px) {

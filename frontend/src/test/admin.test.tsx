@@ -84,7 +84,7 @@ it('adds seats and asks for confirmation before deleting an event', async () => 
   expect(await screen.findByText('8 seats left')).toBeVisible()
 
   await user.click(screen.getByRole('button', { name: 'Delete' }))
-  expect(fetch.mock.calls.some(([, init]) => init.method === 'DELETE')).toBe(false)
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   const remove = within(screen.getByRole('dialog', { name: 'Delete event?' }))
   await user.click(remove.getByRole('button', { name: 'Delete event' }))
   expect(await screen.findByText('Event deleted.')).toBeVisible()

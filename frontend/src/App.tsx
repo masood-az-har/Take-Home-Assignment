@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { AuthPage } from './AuthPage'
 import { AuthProvider, useAuth } from './auth'
 import { Explore } from './Explore'
+import { ManageEvents } from './ManageEvents'
 import { MyBookings } from './MyBookings'
 import './styles.css'
 
@@ -22,6 +23,7 @@ function Shell() {
               <nav className="site-nav" aria-label="Main">
                 <NavLink to="/" end>Explore</NavLink>
                 <NavLink to="/bookings">My bookings</NavLink>
+                {session.user.is_admin && <NavLink to="/manage">Manage events</NavLink>}
               </nav>
               <button className="text-button sign-out" onClick={() => setSession(null)}>Sign out</button>
             </>
@@ -40,6 +42,11 @@ function RequireSession() {
   return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search }} />
 }
 
+function RequireAdmin() {
+  const { session } = useAuth()
+  return session?.user.is_admin ? <Outlet /> : <Navigate to="/" replace />
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -50,6 +57,9 @@ export default function App() {
           <Route element={<RequireSession />}>
             <Route index element={<Explore />} />
             <Route path="/bookings" element={<MyBookings />} />
+            <Route element={<RequireAdmin />}>
+              <Route path="/manage" element={<ManageEvents />} />
+            </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
