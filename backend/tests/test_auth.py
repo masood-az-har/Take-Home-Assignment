@@ -66,7 +66,9 @@ def test_registration_rejects_invalid_input_and_admin_escalation(client, fields)
         ("login", "a-private-password" * 8, "string_too_long"),
     ],
 )
-def test_password_validation_does_not_disclose_input(validation_client, action, password, error_type):
+def test_password_validation_does_not_disclose_input(
+    validation_client, action, password, error_type
+):
     response = validation_client.post(
         f"/api/auth/{action}", json={**CREDENTIALS, "password": password}
     )

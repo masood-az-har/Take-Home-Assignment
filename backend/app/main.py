@@ -1,8 +1,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -23,6 +25,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="Doorlight API", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        detail = []
+        for error in exc.errors():
+            location = error["loc"]
+            kind = error["type"]
+            message = error["msg"]
+            if kind == "extra_forbidden":
+                location = location[:-1]
+            elif kind == "value_error" and location[-1:] == ("email",):
+                message = "Enter a valid email address."
+            detail.append({"loc": location, "msg": message, "type": kind})
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     app.state.sessions = sessionmaker(engine, expire_on_commit=False)
     app.state.settings = settings
     app.state.clock = utc_now
