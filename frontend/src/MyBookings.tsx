@@ -35,6 +35,7 @@ export function MyBookings() {
               </span>
               <h2>{booking.event.name}</h2>
               <p className="event-meta"><MapPin size={16} aria-hidden /> {booking.event.venue} · {formatDate(booking.event.starts_at)}</p>
+              {booking.event.deleted_at && <p className="muted text-sm">This event was removed by the organizer.</p>}
             </div>
             <div className="booking-cost">
               <strong>{formatMoney(booking.total_price)}</strong>

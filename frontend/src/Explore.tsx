@@ -1,10 +1,8 @@
 import { CalendarDays, MapPin, Search, Ticket } from 'lucide-react'
 import { useId, useState } from 'react'
-import type { FormEvent } from 'react'
-import { ApiError, errorMessage } from './api'
-import { useAuth } from './auth'
-import { Dialog, ErrorNotice } from './components'
-import { formatDate, formatDay, formatMoney, formatMonth, formatTotal, hasStarted, seatLabel } from './format'
+import { BookDialog } from './BookDialog'
+import { ErrorNotice } from './components'
+import { formatDate, formatDay, formatMoney, formatMonth, hasStarted, seatLabel } from './format'
 import { useNow, useResource } from './hooks'
 import type { TicketEvent } from './types'
 
@@ -95,65 +93,10 @@ function EventCard({ event, now, onBook }: { event: TicketEvent; now: number; on
   )
 }
 
-function BookDialog({
-  event, now, onClose, onBooked, onRefresh,
-}: {
-  event: TicketEvent
-  now: number
-  onClose: () => void
-  onBooked: () => void
-  onRefresh: () => void
-}) {
-  const { request } = useAuth()
-  const [quantity, setQuantity] = useState('1')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const tickets = Number(quantity)
-  const started = hasStarted(event.starts_at, now)
-  const valid = Number.isInteger(tickets) && tickets >= 1 && tickets <= event.seats_available
-
-  async function submit(submission: FormEvent<HTMLFormElement>) {
-    submission.preventDefault()
-    if (!valid || started || busy) return
-    setBusy(true)
-    setError('')
-    try {
-      await request('/api/events/' + event.id + '/book', { method: 'POST', body: { tickets } })
-      onBooked()
-    } catch (failure) {
-      setError(errorMessage(failure))
-      if (failure instanceof ApiError && failure.status === 409) onRefresh()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Dialog title={event.name} onClose={onClose} busy={busy}>
-      <p className="dialog-meta">{formatDate(event.starts_at)} · {event.venue}</p>
-      <form className="form-stack" onSubmit={submit}>
-        <label className="field">
-          Tickets
-          <input type="number" name="tickets" required min="1" step="1" max={event.seats_available}
-            value={quantity} onChange={event => setQuantity(event.target.value)} disabled={busy} />
-        </label>
-        <div className="order-total">
-          <span>{started ? 'Event started' : seatLabel(event.seats_available)}</span>
-          {valid && <strong>Total {formatTotal(event.ticket_price, tickets)}</strong>}
-        </div>
-        {error && <ErrorNotice message={error} />}
-        <button className="primary-button" disabled={busy || started || !valid}>
-          {busy ? 'Booking…' : 'Confirm booking'}
-        </button>
-      </form>
-    </Dialog>
-  )
-}
-
 export function Explore() {
   const [path, setPath] = useState('/api/events')
   const [selected, setSelected] = useState<TicketEvent | null>(null)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ message: string; error?: boolean } | null>(null)
   const events = useResource<TicketEvent[]>(path)
   const now = useNow()
   const activeEvent = events.data?.find(event => event.id === selected?.id) ?? selected
@@ -164,7 +107,8 @@ export function Explore() {
         <h1 id="events-title">Upcoming events</h1>
       </div>
       <Filters onSearch={next => next === path ? events.reload() : setPath(next)} />
-      {notice && <p className="success-notice" role="status"><Ticket size={18} aria-hidden /> {notice}</p>}
+      {notice?.error && <ErrorNotice message={notice.message} />}
+      {notice && !notice.error && <p className="success-notice" role="status"><Ticket size={18} aria-hidden /> {notice.message}</p>}
       {events.loading && <p className="muted section-state" role="status">Loading events…</p>}
       {events.error && <ErrorNotice message={events.error} retry={events.reload} />}
       {events.data?.length === 0 && (
@@ -178,7 +122,7 @@ export function Explore() {
           <div className="event-grid">
             {events.data.map(event => (
               <EventCard key={event.id} event={event} now={now} onBook={() => {
-                setNotice('')
+                setNotice(null)
                 setSelected(event)
               }} />
             ))}
@@ -186,13 +130,20 @@ export function Explore() {
         </>
       )}
       {activeEvent && <BookDialog
+        key={activeEvent.id}
         event={activeEvent}
         now={now}
         onClose={() => setSelected(null)}
         onRefresh={events.reload}
-        onBooked={() => {
+        onUnavailable={message => {
           setSelected(null)
-          setNotice('Booking confirmed.')
+          setNotice({ message, error: true })
+          events.reload()
+        }}
+        onBooked={booking => {
+          setSelected(null)
+          const message = booking.status === 'cancelled' ? 'This booking was already cancelled.' : 'Booking confirmed.'
+          setNotice({ message })
           events.reload()
         }}
       />}

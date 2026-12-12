@@ -33,5 +33,7 @@ export type Booking = {
   total_price: string
   status: 'confirmed' | 'cancelled'
   booked_at: string
-  event: Pick<TicketEvent, 'id' | 'name' | 'venue' | 'category' | 'starts_at'>
+  event: Pick<TicketEvent, 'id' | 'name' | 'venue' | 'category' | 'starts_at'> & {
+    deleted_at: string | null
+  }
 }

@@ -5,20 +5,22 @@ export type RequestOptions = {
   body?: unknown
   signal?: AbortSignal
   token?: string
+  idempotencyKey?: string
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly detail?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
   }
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, signal, token } = options
+  const { method = 'GET', body, signal, token, idempotencyKey } = options
   const headers = new Headers({ Accept: 'application/json' })
   if (token) headers.set('Authorization', 'Bearer ' + token)
   if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey)
 
   const response = await fetch(origin + path, {
     method,
@@ -28,12 +30,17 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   })
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({}))
+    const fields = detail && typeof detail === 'object' && !Array.isArray(detail)
+      ? detail as Record<string, unknown>
+      : undefined
     const message = typeof detail === 'string'
       ? detail
+      : typeof fields?.message === 'string'
+        ? fields.message
       : Array.isArray(detail)
         ? detail.map(({ msg }: { msg: string }) => msg).join(' ')
         : 'The request could not be completed.'
-    throw new ApiError(response.status, message)
+    throw new ApiError(response.status, message, fields)
   }
   return (response.status === 204 ? undefined : await response.json()) as T
 }

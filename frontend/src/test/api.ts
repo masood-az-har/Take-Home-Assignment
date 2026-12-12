@@ -38,6 +38,7 @@ export const booking = {
     venue: event.venue,
     category: event.category,
     starts_at: event.starts_at,
+    deleted_at: null,
   },
 }
 
