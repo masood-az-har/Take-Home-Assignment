@@ -24,6 +24,7 @@ router = APIRouter(prefix="/api/events", tags=["Events"])
 MAX_SEATS = 2_147_483_647
 
 Price = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2, allow_inf_nan=False)]
+WholeSeats = Annotated[int, Field(strict=True, gt=0, le=MAX_SEATS)]
 EventCode = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$"),
@@ -57,6 +58,12 @@ class EventRead(EventCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+
+
+class AddSeats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seats: WholeSeats
 
 
 class EventFilters(BaseModel):
@@ -139,7 +146,7 @@ def search_events(
 
 @router.post("", response_model=EventRead, status_code=201)
 def create_event(payload: EventCreate, db: DBSession, _admin: AdminUser):
-    event = Event(**payload.model_dump())
+    event = Event(**payload.model_dump(), seat_capacity=payload.seats_available)
     db.add(event)
     save_event(db)
     db.refresh(event)
@@ -162,3 +169,14 @@ def delete_event(event_id: int, db: DBSession, _admin: AdminUser, clock: Clock):
     event.deleted_at = clock()
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/{event_id}/add-seats", response_model=EventRead)
+def add_seats(event_id: int, payload: AddSeats, db: DBSession, _admin: AdminUser):
+    event = lock_active_event(db, event_id)
+    if event.seat_capacity + payload.seats > MAX_SEATS:
+        raise HTTPException(409, "The additional seats exceed the maximum event capacity.")
+    event.seat_capacity += payload.seats
+    event.seats_available += payload.seats
+    db.commit()
+    return event
