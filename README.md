@@ -56,12 +56,14 @@ Open [the app](http://127.0.0.1:5173/) and [the API reference](http://127.0.0.1:
 | `GET /api/events/search` | Filter upcoming events by `name`, `venue`, `category`, `date_from`, `date_to`, `price_min`, or `price_max`. Filters combine and range bounds are inclusive. |
 | `POST /api/events`, `PUT /api/events/{id}`, `DELETE /api/events/{id}` | Administrator access. Create an event with initial seats, edit event details, or remove it from listings. |
 | `POST /api/events/{id}/add-seats` | Administrator access. Send a positive whole number as `seats`. |
-| `POST /api/events/{id}/book` | Send a positive whole number as `tickets`. |
+| `POST /api/events/{id}/book` | Send a positive whole number as `tickets`. The app also sends `expected_unit_price` and an `Idempotency-Key` header. |
 | `GET /api/bookings/me`, `POST /api/bookings/{id}/cancel` | List your bookings or cancel an eligible booking you own. |
 
 Event and booking routes require a bearer token. Tokens expire after two hours. Dates sent to the API need a UTC offset. The database stores UTC and the app displays dates in the device's local timezone. Prices use INR and the API returns decimal amounts as strings.
 
-Booking and cancellation lock the event in MySQL so simultaneous requests cannot oversell or return seats twice. Bookings keep the price charged at purchase. Deleting an event hides it from new bookings and preserves existing booking records and the unique event code. Owners can still cancel before its start time.
+Booking and cancellation lock the event in MySQL so simultaneous requests cannot oversell or return seats twice. If the quoted price changes, the API returns `409` with the current price and the app asks the buyer to confirm again. Retrying a matching purchase with the same key returns its existing booking for that customer and event. The same key with different ticket details returns `409`. The app keeps uncertain attempts in the current tab so a reload can recover them.
+
+Deleting an event hides it from new bookings and preserves existing booking records and the unique event code. My Bookings indicates that the organizer removed the event, and owners can still cancel before its start time. Validation responses include field errors while omitting submitted values.
 
 ## Tests
 

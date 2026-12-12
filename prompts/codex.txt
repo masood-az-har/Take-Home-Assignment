@@ -124,3 +124,185 @@ The customer and admin screens pass their eight frontend tests, and the producti
 
 [Codex]
 The live browser checks passed for registration, search, booking, cancellation, and admin changes. I’ve captured the app on desktop and mobile. The backend test run reports 40 passing tests and 97% statement coverage.
+
+[Codex]
+Doorlight is built and running locally with React, TypeScript, Tailwind, FastAPI, and MySQL. It supports registration, event search, ticket booking, cancellation, and admin event management. [Open the app](http://127.0.0.1:5173/)
+
+All **40 backend tests** and **10 frontend tests** passed. Backend statement coverage reached **97%**, and the production build and live browser checks passed.
+
+The VS Code checkout is on local `main` with **22 Codex-coauthored commits** and a visible Red → Green → Refactor history. Prices use INR, and deleting an event preserves existing bookings.
+
+The bundle includes the full commit history, setup instructions, browser screenshots, test report, and Codex transcript. [Download the verified Git bundle](<[redacted local path]/outputs/Take-Home-Assignment.bundle>)
+
+[User]
+Had you built all the backend infra?
+
+
+[Codex]
+Yes. I built and verified the full backend for the assessment.
+
+- **FastAPI** serves registration, login, event search, admin event management, booking, and cancellation. It uses JWT authentication and enforces admin and booking-owner permissions.
+- **MySQL 8.4** runs through Docker Compose with separate development and test databases. Alembic manages the schema migrations.
+- **Booking and cancellation** use MySQL transactions and row locks to prevent overselling and double seat refunds.
+- **Local setup** includes commands to create an admin account and seed sample events.
+
+All **40 backend tests passed** against MySQL, with **97% statement coverage**. The infrastructure is configured for local development and testing.
+
+[User]
+Had you implemented TDD for each commiy?
+
+
+[Codex]
+I followed TDD for each feature. I ran the tests before implementation, verified the expected failure, and committed the failing tests separately from the passing implementation. Refactors were committed separately after the suite passed.
+
+For example, `6be347d` added the failing booking tests, `738be4d` implemented booking and passed them against MySQL, and `3b229c0` refactored the locking logic with all tests still passing.
+
+Setup, tooling, and documentation had their own commits. All 22 commits carry the required Codex co-author trailer.
+
+[User]
+How many commits you performed till now?
+
+
+[Codex]
+22 commits, all on the local `main` branch.
+
+[User]
+Had you performed following :-&#x20;
+
+Don't touch code. Just tell me why?
+
+
+
+### Pages and user experience
+
+- **404 page:** A useful page for an unknown URL, with a way back.
+- **Deleted or moved content:** A clear “no longer available” message or a redirect where appropriate.
+- **Error page:** A friendly response when the server fails, without exposing a traceback.
+- **Loading and empty states:** What users see while data loads and when there is no data.
+- **Failed-request state:** An explanation and retry action when an API call fails.
+- **Offline or slow-network behavior:** Avoid a screen that appears frozen.
+- **Form details:** Required fields, useful validation messages, retained input after an error, and protection against accidental double submission.
+- **Responsive layout and accessibility:** Mobile screens, keyboard navigation, labels, focus states, and readable contrast. [MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/404?utm_source=chatgpt.com)
+
+### Accounts and permissions
+
+- Expired sessions, logout, password reset, and verification flows.
+- Distinguishing **401** (sign in required), **403** (signed in but not allowed), and **404** (resource not found).
+- Checking ownership and roles **on the backend for every protected action**. Hiding a button in React does not protect its API endpoint. [MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status?utm_source=chatgpt.com)
+
+### Backend behavior and data
+
+- Consistent API errors and validation responses.
+- Pagination, filtering, and sensible limits for large results.
+- Timeouts and careful retries for external services.
+- Duplicate-request handling, especially for payments, uploads, and “create” actions.
+- Database migrations, constraints, indexes, and handling concurrent updates.
+- File upload limits, type checks, storage, and cleanup.
+- Background-job failures and retries.
+- Backups **and a tested restore process**.
+
+### Security and deployment
+
+- Secrets kept out of source code; separate configuration for local, staging, and production.
+- HTTPS, appropriate cookie settings, CORS rules, and rate limits where needed.
+- Safe error responses and logs that do not reveal passwords, tokens, or private data.
+- A repeatable build and deployment process, including a way to recover from a bad release.
+- Startup, shutdown, and health checks
+
+
+[Codex]
+I covered the assessment’s core flows and local setup. Some of the UX and production safeguards on your list are still missing. Here’s what I implemented and why I stopped there.
+
+| Area | What I implemented | What’s missing and why |
+|---|---|---|
+| **Pages and UX** | Loading and empty states, friendly API error messages, retry buttons for failed reads, and forms that retain input on failure and disable submission while pending. I verified the mobile layout and keyboard dismissal and focus return for the booking dialog. | Unknown URLs redirect to Explore. That was a shortcut in place of a useful 404 page. Deleted events disappear from listings and preserve booking history, with no dedicated unavailable screen. Offline detection, slow-request timeouts, a full-page error fallback, and a full accessibility audit were outside the verification I did. |
+| **Accounts and permissions** | Logout, JWT expiration, and return to sign-in when a protected request returns `401`. The backend distinguishes `401`, `403`, and `404`, enforces admin roles, and checks booking ownership. | Password reset and email verification were omitted because the assessment called for registration and sign-in. |
+| **Backend and data** | Event filtering, request validation, Alembic migrations, MySQL constraints and indexes, and transaction tests for concurrent booking and cancellation. Unique constraints reject duplicate emails and event codes. | Lists have no pagination or result caps. Booking has no idempotency key, so repeating a valid request can create another booking. I weighted inventory correctness and the requested filters first. The project has no payments, uploads, external service calls, or background jobs. Database backups and restore were not tested. |
+| **Security and deployment** | The JWT secret stays outside Git. CORS has a configurable allowlist. The browser uses bearer tokens rather than cookies. I verified the local build, MySQL health check, and API startup. The API disposes its database pool on shutdown. | Production environments, HTTPS, rate limits, API readiness checks, deployment, and release rollback were outside the local handoff. Password-field redaction and log safety also remain gaps. FastAPI’s default validation response can echo rejected input. |
+
+[User]
+What are still missing which are yet important.
+
+
+[Codex]
+I’ll separate the gaps that affect the assessment demo from those that matter most for a public release.
+
+[Codex]
+The two most important gaps are **safe error responses** and **safe booking retries**.
+
+**For the assessment**
+
+1. **Redact passwords and tokens from validation errors and logs.** Keep the field-level messages so users can still correct their input. [FastAPI error handling](https://fastapi.tiangolo.com/tutorial/handling-errors/) · [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
+2. **Make booking retries safe and handle slow connections.** If MySQL saves a booking but the response is lost, retrying can create a second reservation. The existing seat locks prevent overselling. A booking idempotency key prevents that duplicate reservation.
+3. **Add a useful 404 and a page-level error fallback.** Give users a clear message and a way back to the event list when a URL is invalid or the page fails.
+
+**Before a public release**
+
+- **Secure account access.** Add HTTPS, login and registration rate limits, and password reset. [OWASP REST Security](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html)
+- **Make the service recoverable.** Add an API readiness check, automated MySQL backups with a tested restore, and a repeatable deployment and rollback process.
+- **Bound list sizes.** Add server-side pagination before the event and booking lists grow large.
+
+[User]
+Assume - A user selected a Ticket and forgot to make payment. In that scenario :&#x20;
+
+- Do we display the ticket as available?
+- Do we display it as occupied and after waiting for some time. We revoke it
+
+
+[Codex]
+**Keep the ticket available while the user is only selecting it. Once they proceed to payment, hold it temporarily.**
+
+| User action | What others see |
+|---|---|
+| Selects a ticket | **Available.** Selection alone doesn’t reserve it. |
+| Proceeds to payment | **Temporarily held.** Remove it from available inventory for a set period, such as 10 minutes, and show the buyer a countdown. |
+| Payment succeeds before the hold expires | **Booked.** Confirm the reservation. |
+| The hold expires without payment | **Available again.** Release it automatically. |
+
+In the current app, selecting a ticket leaves it available. **Confirm booking** reserves it immediately because the assessment app has no payment step.
+
+[User]
+Had we integrated a Dummy Payment Gateway? 
+
+
+[Codex]
+No. **Confirm booking** immediately creates the reservation and deducts the seats. There’s no simulated checkout or payment step.
+
+[User]
+Is it not mentioned in the doc?
+
+
+[Codex]
+No. The assessment requires the app to record the total price and reduce available seats when a booking succeeds. It doesn’t mention a payment gateway, simulated checkout, or temporary seat holds. :codex-file-citation{path="[redacted local path]" purpose="source"}
+
+[User]
+Can you read the doc and try to find any gaps in the overall application.
+
+
+[Codex]
+I’ll reread the assessment with the PDF skill and compare it with the current app and submission files. This is a read-only review.
+
+[Codex]
+The assessment’s core workflows are implemented. I found one **submission gap** and four practical **application gaps**. The brief does not require a payment gateway or temporary ticket holds, and live deployment is optional. :codex-file-citation{path="[redacted local path]" purpose="source"}
+
+**Submission gap.** The Git bundle verifies, and the README, screenshots, test report, and co-author trailers are present. The AI transcript in `prompts/` stops before the final development response and later assessment discussion. The brief requires a complete record of each session used.
+
+**Application gaps**
+
+1. **Validation can echo a password.** I verified that a rejected registration request returned the submitted test password in its `422` response.
+2. **The confirmed total can differ from the displayed total.** If an admin changes the price while a booking dialog is open, the backend records the new price without asking the buyer to reconfirm it.
+3. **Retrying can create a second booking.** If the first booking succeeds but its response is lost, a retry can create another reservation. The inventory lock prevents overselling, but each request is treated as a new purchase.
+4. **Customers can’t tell when their event was removed.** The event disappears from search, but existing bookings still show **Confirmed** with no indication that an admin removed it.
+
+[User]
+Fill the gaps and remove everything which hints AI Native Development?
+
+
+[Codex]
+I’ll fix the four app gaps and complete the submission transcript. I’ll check for incidental AI references in the app and keep the disclosure and co-author trailers required by the assessment.
+
+[Codex]
+All 48 backend tests pass. They cover the reported gaps, including concurrent retries that return one booking and stale prices that require reconfirmation. I’m checking the browser flow next.
+
+[Codex]
+The live browser check passed. The app showed the revised price, returned the same booking after I dropped the first response and reloaded the page, and marked the event as removed in booking history. The migration also preserved the existing bookings.
