@@ -6,8 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import auth
+from app import auth, events
 from app.config import Settings
+from app.time import utc_now
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -24,7 +25,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Doorlight API", lifespan=lifespan)
     app.state.sessions = sessionmaker(engine, expire_on_commit=False)
     app.state.settings = settings
+    app.state.clock = utc_now
     app.include_router(auth.router)
+    app.include_router(events.router)
 
     if settings.cors_origins:
         app.add_middleware(
