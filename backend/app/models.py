@@ -50,6 +50,7 @@ class Booking(Base):
     __table_args__ = (
         CheckConstraint("tickets > 0", name="ck_bookings_tickets_positive"),
         CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_bookings_status"),
+        UniqueConstraint("event_id", "user_id", "idempotency_key", name="uq_bookings_request"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -64,4 +65,5 @@ class Booking(Base):
     total_price: Mapped[Decimal] = mapped_column(Numeric(20, 2))
     booked_at: Mapped[datetime] = mapped_column(UTCDateTime())
     status: Mapped[str] = mapped_column(String(12))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128, collation="utf8mb4_bin"))
     event: Mapped[Event] = relationship()
