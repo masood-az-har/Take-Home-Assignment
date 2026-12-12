@@ -114,3 +114,71 @@ def test_booking_endpoints_are_protected_and_missing_events_are_reported(client,
     assert client.post(f"/api/events/{event_id}/book", json={"tickets": 1}).status_code == 401
     assert client.get("/api/bookings/me").status_code == 401
     assert client.post("/api/events/0/book", json={"tickets": 1}, headers=member).status_code == 404
+
+
+@pytest.fixture
+def confirmed_booking(client, member, event):
+    event_id = event[0]["id"]
+    response = client.post(f"/api/events/{event_id}/book", json={"tickets": 2}, headers=member)
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_only_owner_can_cancel_and_inventory_is_restored_once(
+    client, member, admin, confirmed_booking
+):
+    booking = confirmed_booking
+    path = f"/api/bookings/{booking['id']}/cancel"
+    assert client.post(path).status_code == 401
+    assert client.post(path, headers=admin).status_code == 404
+    assert available_seats(client, admin, booking["event_id"]) == 0
+
+    cancelled = client.post(path, headers=member)
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json() == {**booking, "status": "cancelled"}
+    assert available_seats(client, admin, booking["event_id"]) == 2
+    assert client.post(path, headers=member).status_code == 409
+    assert available_seats(client, admin, booking["event_id"]) == 2
+
+
+@pytest.mark.parametrize("offset_seconds", [0, 1])
+def test_cannot_cancel_at_or_after_event_start(
+    client, member, admin, clock, confirmed_booking, offset_seconds
+):
+    booking = confirmed_booking
+    clock.now = datetime.fromisoformat(booking["event"]["starts_at"]) + timedelta(
+        seconds=offset_seconds
+    )
+    response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=member)
+    assert response.status_code == 409
+    assert available_seats(client, admin, booking["event_id"]) == 0
+    assert client.get("/api/bookings/me", headers=member).json() == [booking]
+
+
+def test_deleted_event_is_hidden_but_existing_booking_is_retained(
+    client, member, admin, confirmed_booking
+):
+    booking = confirmed_booking
+    event_id = booking["event_id"]
+    assert client.delete(f"/api/events/{event_id}", headers=admin).status_code == 204
+    assert client.get("/api/events?include_past=true", headers=admin).json() == []
+    assert (
+        client.post(f"/api/events/{event_id}/book", json={"tickets": 1}, headers=member).status_code
+        == 404
+    )
+    assert client.get("/api/bookings/me", headers=member).json() == [booking]
+    assert client.post(f"/api/bookings/{booking['id']}/cancel", headers=member).status_code == 200
+
+
+def test_concurrent_cancellations_return_seats_only_once(client, member, admin, confirmed_booking):
+    booking = confirmed_booking
+    start = Barrier(2, timeout=5)
+
+    def cancel():
+        start.wait()
+        return client.post(f"/api/bookings/{booking['id']}/cancel", headers=member)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = [pool.submit(cancel), pool.submit(cancel)]
+        assert sorted(task.result().status_code for task in responses) == [200, 409]
+    assert available_seats(client, admin, booking["event_id"]) == 2
